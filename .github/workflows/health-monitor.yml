@@ -1,0 +1,78 @@
+name: Production Health Monitor
+
+on:
+  schedule:
+    # Runs every 15 minutes
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    # Allow manual trigger from GitHub Actions UI
+    inputs:
+      dry_run:
+        description: "Dry run (no Slack alerts)"
+        required: false
+        default: "false"
+        type: boolean
+
+jobs:
+  health-check:
+    name: Run Health Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    env:
+      DB_HOST:               ${{ secrets.DB_HOST }}
+      DB_PORT:               ${{ secrets.DB_PORT }}
+      DB_NAME:               ${{ secrets.DB_NAME }}
+      DB_USER:               ${{ secrets.DB_USER }}
+      DB_PASSWORD:           ${{ secrets.DB_PASSWORD }}
+      SLACK_WEBHOOK_URL:     ${{ secrets.SLACK_WEBHOOK_URL }}
+      ENVIRONMENT:           production
+      MAX_ERROR_RATE_PCT:    "5.0"
+      MAX_QUEUE_DEPTH:       "1000"
+      MAX_REPLICATION_LAG_SEC: "30"
+      MAX_RESPONSE_TIME_MS:  "2000"
+      HEALTH_ENDPOINTS:      ${{ secrets.HEALTH_ENDPOINTS }}
+      LOG_FILE:              logs/health_monitor.log
+      DRY_RUN:               ${{ github.event.inputs.dry_run || 'false' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run health monitor
+        id: health_check
+        working-directory: scripts/python
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python health_monitor.py --dry-run
+          else
+            python health_monitor.py
+          fi
+        continue-on-error: true
+
+      - name: Upload logs as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: health-monitor-logs-${{ github.run_number }}
+          path: logs/
+          retention-days: 7
+
+      - name: Report status
+        if: always()
+        run: |
+          echo "Health check exit code: ${{ steps.health_check.outcome }}"
+          if [ "${{ steps.health_check.outcome }}" = "failure" ]; then
+            echo "⚠️ Health check detected issues — check Slack for alerts."
+          else
+            echo "✅ All health checks passed."
+          fi
