@@ -1,0 +1,58 @@
+name: PowerShell Pester Tests
+
+on:
+  push:
+    paths:
+      - "scripts/powershell/**"
+      - "tests/powershell/**"
+  pull_request:
+    paths:
+      - "scripts/powershell/**"
+      - "tests/powershell/**"
+  workflow_dispatch:
+
+jobs:
+  pester-tests:
+    name: Run Pester Tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Pester v5
+        shell: pwsh
+        run: |
+          Install-Module Pester -MinimumVersion 5.0.0 -Force -Scope CurrentUser
+          Import-Module Pester
+          Write-Host "Pester version: $((Get-Module Pester).Version)"
+
+      - name: Run Pester tests
+        shell: pwsh
+        run: |
+          $config = New-PesterConfiguration
+          $config.Run.Path              = "tests/powershell"
+          $config.Run.PassThru          = $true
+          $config.Output.Verbosity      = "Detailed"
+          $config.TestResult.Enabled    = $true
+          $config.TestResult.OutputPath = "tests/powershell/test-results.xml"
+          $config.TestResult.OutputFormat = "NUnitXml"
+
+          $result = Invoke-Pester -Configuration $config
+
+          Write-Host "Passed: $($result.PassedCount)"
+          Write-Host "Failed: $($result.FailedCount)"
+
+          if ($result.FailedCount -gt 0) {
+            Write-Error "Pester tests failed: $($result.FailedCount) test(s) failed."
+            exit 1
+          }
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pester-test-results
+          path: tests/powershell/test-results.xml
+          retention-days: 14
