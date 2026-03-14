@@ -98,7 +98,7 @@ prod-health-monitor/
 
 ### 1. Clone the repo
 ```bash
-git clone https://github.com/YOUR_USERNAME/prod-health-monitor.git
+git clone https://github.com/pmanojkumar2494/prod-health-monitor.git
 cd prod-health-monitor
 ```
 
